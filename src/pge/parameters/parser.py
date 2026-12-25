@@ -13,7 +13,8 @@ Responsabilità:
 from __future__ import annotations
 
 import math
-from typing import Union, Optional, List, Any
+from contextlib import contextmanager
+from typing import Union, Optional, List, Any, Iterator
 from pge.parameters.parameter import Parameter, ParamInput
 from pge.envelopes.envelope import Envelope, create_scaled_envelope
 from pge.expressions.expression import (
@@ -198,15 +199,16 @@ class GranularParser:
         # non ha un «fuori bounds» da rifiutare al parse: 1.25 e' 0.25, e lo
         # dice il Parameter a ogni grano.
         wraps = parameter_wraps(name)
-        if wraps:
-            self._reject_non_finite(clean_value, bounds, name)
-        validated_value = clean_value if wraps else self._validate_and_clip(
-            clean_value,
-            bounds.min_val,
-            bounds.max_val,
-            name,
-            value_type='value'
-        )
+        with self._naming_expression(value_raw):
+            if wraps:
+                self._reject_non_finite(clean_value, bounds, name)
+            validated_value = clean_value if wraps else self._validate_and_clip(
+                clean_value,
+                bounds.min_val,
+                bounds.max_val,
+                name,
+                value_type='value'
+            )
         
         validated_range = self._validate_and_clip(
             clean_range,
@@ -226,8 +228,9 @@ class GranularParser:
         ) if clean_prob is not None else None
 
         # 3-bis. Tetto della banda sotto ancora `min` (vedi _validate_band_ceiling).
-        self._validate_band_ceiling(validated_value, validated_range, bounds, name,
-                                    is_relative=is_relative)
+        with self._naming_expression(value_raw):
+            self._validate_band_ceiling(validated_value, validated_range,
+                                        bounds, name, is_relative=is_relative)
 
         # 4. Assembla e restituisce l'oggetto Smart Parameter.
         # RNG per-componente (issue #154): ogni parametro pesca dal proprio
@@ -326,13 +329,19 @@ class GranularParser:
         err.stream_id = self.stream_id
         raise err
 
-    def _compile_expression(self, source: ExpressionSource) -> Expression:
+    def _compile_expression(
+            self, source: ExpressionSource) -> Union[float, Expression]:
         """Compila un'espressione sui nomi che lo stream le mette a
         disposizione: le sue mappe, e `t`.
 
-        Qui non si valida nessun valore: di un'espressione al parse si sa
-        solo che e' scritta bene. I bounds li applica il clamp del Parameter
-        a ogni grano, con la sua riga sul clip log.
+        Se ne legge almeno uno, qui non si valida nessun valore: al parse si
+        sa solo che e' scritta bene. I bounds li applica il clamp del
+        Parameter a ogni grano, con la sua riga sul clip log.
+
+        Se non ne legge nessuno vale sempre lo stesso numero (issue #319), e
+        torna quel numero: da li' in poi e' un numero scritto a mano, coi
+        suoi controlli. Lasciarla al clamp trasformava lo stesso errore in un
+        suono sbagliato: `volume: (1/0)` rendeva tutti i grani a 12 dB.
         """
         from pge.maps.map_set import MapSet
 
@@ -352,8 +361,32 @@ class GranularParser:
         except ExpressionError as err:
             err.stream_id = self.stream_id
             raise
+        if not compilata.names:
+            return compilata({}) * source.scale
         return Expression(compilata, reader=mappe.environment,
                           scale=source.scale)
+
+    @staticmethod
+    @contextmanager
+    def _naming_expression(value_raw: Any) -> Iterator[None]:
+        """Un `ParameterBoundError` sul valore base nomina l'espressione
+        costante da cui il valore viene (issue #319).
+
+        Chi valida riceve un numero, e l'errore ne stampa solo il risultato:
+        `value: inf` non dice che si e' scritto `(1/0)`. Un suggerimento che
+        l'errore ha gia' (`pointer.position`) resta, e questo lo precede.
+        """
+        try:
+            yield
+        except ParameterBoundError as err:
+            if isinstance(value_raw, ExpressionSource):
+                campo = f" di {value_raw.field}" if value_raw.field else ""
+                nota = (f"il valore base{campo} e' l'espressione costante "
+                        f"{value_raw.text.strip()}: non legge nessuna mappa "
+                        "ne' t, quindi si controlla al caricamento, come un "
+                        "numero")
+                err.hint = f"{nota}. {err.hint}" if err.hint else nota
+            raise
 
     def _validated_anchor(self, anchor: str) -> str:
         """Valida `range_anchor` attribuendo l'errore allo stream."""
@@ -508,8 +541,9 @@ class GranularParser:
         un capo da cui rientrare. Su ogni altro parametro li ferma
         `_validate_and_clip`, che qui non passa; senza questo controllo
         arrivavano al clamp del Parameter, una riga di clip log per grano.
-        Un'espressione non passa di qui: i suoi valori si conoscono grano
-        per grano, e hanno il loro limite sul clip log.
+        Un'espressione che legge una mappa o `t` non passa di qui: i suoi
+        valori si conoscono grano per grano, e hanno il loro limite sul clip
+        log. Una costante si', e' gia' un numero (issue #319).
 
         In modo permissivo non solleva, come `_validate_and_clip`: resta il
         clamp del Parameter.
@@ -678,7 +712,8 @@ class GranularParser:
             return param
         
         # Caso 3: Espressione (issue #308). I suoi valori nascono grano per
-        # grano: un envelope fuori bounds e' un errore al parse, lei no.
+        # grano: un envelope fuori bounds e' un errore al parse, lei no. Una
+        # costante qui e' gia' un numero, il caso 1 (issue #319).
         if isinstance(param, Expression):
             return param
 

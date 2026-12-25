@@ -35,7 +35,9 @@ Quindi `-x**2` e' `-(x**2)` e `2**3**2` e' `2**(3**2)`, come in Python.
 **Una chiusura compilata non solleva mai.** Si valuta a ogni grano, dentro il
 giro che genera i grani: fuori dominio (`1/0`, `sqrt(-1)`, `exp(1000)`) da' un
 numero non finito, come in JavaScript, e a tagliarlo e scriverlo sul clip log
-e' il clamp del parametro. Gli errori sono tutti al parse.
+e' il clamp del parametro. Gli errori sono tutti al parse, compreso quello di
+un'espressione costante (`names` vuoto) fuori dai limiti: il parser dei
+parametri ne fa un numero e lo valida (issue #319).
 
 Vale anche per la profondita'. Una catena di somme o di prodotti
 (`a + b - c + ...`) e' **una** chiusura, che fa le operazioni da sinistra

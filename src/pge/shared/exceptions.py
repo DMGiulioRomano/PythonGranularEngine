@@ -872,6 +872,8 @@ class ParameterBoundError(ConfigError):
         # (issue #212): `ratio ** n_reps` trabocca per la coppia, e la coppia
         # non si stampa come [min, max]. L'hint la nomina, come nelle sorelle
         # della stessa famiglia (InvalidFieldValueError, InvalidParameterError).
+        # Nomina anche l'espressione costante da cui il valore viene (issue
+        # #319): `value: inf` da solo non dice che si e' scritto `(1/0)`.
         self.hint = hint
         if violations:
             base = f"Envelope '{param_name}' fuori bounds: {len(violations)} violazione(i)"

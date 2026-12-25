@@ -22,7 +22,8 @@ from pge.parameters.parameter import EXPRESSION_CLIP_LOG_INTERVAL
 from pge.parameters.parameter_definitions import (
     GRANULAR_PARAMETERS, NAN_TO_MAX_PARAMETERS)
 from pge.parameters.pitch_unit import PITCH_UNIT_PRESETS
-from pge.shared.exceptions import ConfigError, ExpressionError
+from pge.shared.exceptions import (
+    ConfigError, ExpressionError, ParameterBoundError)
 
 _SAMPLE = 'due_secondi.wav'
 MAPPA = {'m1': {'type': 'logistic', 'r': 3.5}}
@@ -69,6 +70,24 @@ def _m1(valori, da_valore, cifre=3):
     assert letti[:4] in rotazioni, letti[:4]
     for n, valore in enumerate(letti):
         assert valore == letti[n % 4]
+
+
+def _campo_a(campo, valore):
+    """Le chiavi di uno stream con `valore` scritto in un campo di
+    `EXPRESSION_FIELDS`, tolte quelle che non gli possono stare accanto."""
+    blocco, _, chiave = campo.rpartition('.')
+    extra = {}
+    if campo == 'pitch.value':
+        extra['pitch'] = {'edo': 12, 'value': valore}
+    elif blocco == 'pitch':
+        extra['pitch'] = {chiave: valore}
+    elif blocco:
+        extra[blocco] = {chiave: valore}
+    else:
+        extra[chiave] = valore
+    if campo in ('grain.iot', 'fill_factor'):
+        extra['density'] = None
+    return extra
 
 
 # =============================================================================
@@ -277,13 +296,13 @@ class TestUnNanVaAlPavimento:
         assert {letto(g) for g in s.voices[0]} == {minimo}
 
     def test_la_durata_va_a_un_campione(self, stream):
-        s = stream(grain={'duration': '(sqrt(0 - 1))'})
+        s = stream(grain={'duration': '(sqrt(0 - 1) + m1)'})
         durate = {g.duration for g in s.voices[0]}
         assert len(durate) == 1
         assert durate.pop() == pytest.approx(1 / 48000)
 
     def test_il_pitch_va_al_minimo_dell_unita(self, stream):
-        s = stream(pitch={'semitones': '(sqrt(0 - 1))'})
+        s = stream(pitch={'semitones': '(sqrt(0 - 1) + m1)'})
         ratio, = {round(g.pitch_ratio, 9) for g in s.voices[0]}
         assert ratio == pytest.approx(2 ** (-36 / 12))
 
@@ -303,12 +322,12 @@ class TestSuGrainIotUnNanVaAlTetto:
         assert NAN_TO_MAX_PARAMETERS == ('grain_iot',)
 
     def test_un_grano_solo(self, stream):
-        s = stream(density=None, grain={'iot': '(sqrt(0 - 1))'})
+        s = stream(density=None, grain={'iot': '(sqrt(0 - 1) + m1)'})
         assert len(s.voices[0]) == 1
 
     def test_lo_scrive_sul_clip_log(self, stream):
         with patch('pge.parameters.parameter.log_clip_warning') as clip:
-            s = stream(density=None, grain={'iot': '(sqrt(0 - 1))'})
+            s = stream(density=None, grain={'iot': '(sqrt(0 - 1) + m1)'})
             s.voices
         assert clip.call_count == 1
         assert clip.call_args.kwargs['clipped_value'] == 100.0
@@ -318,7 +337,7 @@ class TestSuGrainIotUnNanVaAlTetto:
         come ogni altro valore fuori limite."""
         with patch('pge.parameters.parameter.log_clip_warning'):
             s = stream(density=None, duration=0.1,
-                       grain={'iot': '(0 - 1)', 'duration': 0.001})
+                       grain={'iot': '(0 - 1 - m1)', 'duration': 0.001})
             onset = [g.onset for g in s.voices[0]]
         assert len(onset) > 1000
         assert onset[1] - onset[0] == pytest.approx(1 / 48000)
@@ -593,3 +612,125 @@ class TestDeviationProbabilityRifiutaComeGliAltri:
         assert stream(deviation_probability=50, volume_range=6).voices[0]
         assert stream(deviation_probability={'volume': [[0, 0], [2, 100]]},
                       volume_range=6).voices[0]
+
+
+# =============================================================================
+# 8. UN'ESPRESSIONE COSTANTE SI CONTROLLA AL CARICAMENTO
+# =============================================================================
+
+class TestUnaCostanteSiControllaAlCaricamento:
+    """Un'espressione che non legge nessuna mappa e non nomina `t` vale
+    sempre lo stesso numero (issue #319): passa dai controlli di un numero
+    scritto a mano, invece di essere tagliata a ogni grano. `volume: (1/0)`
+    rendeva tutti i grani a 12 dB, `volume: (sqrt(0-1))` uno stream muto."""
+
+    @pytest.mark.parametrize('campo', sorted(EXPRESSION_FIELDS))
+    def test_una_divisione_per_zero_e_un_errore_in_ogni_campo(self, stream,
+                                                              campo):
+        with pytest.raises(ParameterBoundError) as exc:
+            stream(**_campo_a(campo, '(1/0)'))
+        assert exc.value.stream_id == 's1'
+
+    def test_si_ferma_come_il_numero_che_vale(self, stream):
+        """`sqrt` la valutazione al caricamento non la conosce, `10*10` si':
+        sono lo stesso 100, e hanno lo stesso errore."""
+        with pytest.raises(ParameterBoundError) as numero:
+            stream(volume=100)
+        with pytest.raises(ParameterBoundError) as costante:
+            stream(volume='(sqrt(10000))')
+        for campo in ('param_name', 'value_type', 'value', 'min_bound',
+                      'max_bound', 'stream_id'):
+            assert (getattr(costante.value, campo)
+                    == getattr(numero.value, campo)), campo
+
+    @pytest.mark.parametrize('extra, campo, testo', [
+        ({'volume': '(sqrt(10000))'}, 'volume', '(sqrt(10000))'),
+        ({'pitch': {'semitones': '(1/0)'}}, 'pitch.semitones', '(1/0)'),
+        ({'grain': {'duration': '(sqrt(1e10))',
+                    'duration_unit': 'milliseconds'}},
+         'grain.duration', '(sqrt(1e10))'),
+        ({'pointer': {'position': '(1/0)'}}, 'pointer.position', '(1/0)'),
+    ])
+    def test_il_messaggio_nomina_campo_stream_ed_espressione(
+            self, stream, extra, campo, testo):
+        """`value: inf` da solo non dice che cosa si e' scritto."""
+        with pytest.raises(ParameterBoundError) as exc:
+            stream(**extra)
+        messaggio = exc.value.user_message()
+        assert campo in messaggio
+        assert testo in messaggio
+        assert 's1' in messaggio
+
+    def test_la_posizione_dice_anche_perche_non_rientra(self, stream):
+        """`pointer.position` ha gia' un suggerimento suo: l'espressione gli
+        si aggiunge, non lo sostituisce."""
+        with pytest.raises(ParameterBoundError) as exc:
+            stream(pointer={'position': '(1/0)'})
+        assert 'finito' in exc.value.hint
+        assert '(1/0)' in exc.value.hint
+
+    def test_il_tetto_della_banda_nomina_l_espressione(self, stream):
+        """Con `range_anchor: min` il controllo della banda vale anche per
+        una base costante, come per un numero: 8 + 12 supera 12 dB."""
+        with pytest.raises(ParameterBoundError) as exc:
+            stream(volume='(sqrt(64))', volume_range=12,
+                   range_anchor='min')
+        assert exc.value.value == 20.0
+        assert '(sqrt(64))' in exc.value.hint
+
+    def test_un_range_fuori_limite_non_nomina_l_espressione(self, stream):
+        """L'espressione e' il valore base: di un `_range` sbagliato non e'
+        la causa."""
+        with pytest.raises(ParameterBoundError) as exc:
+            stream(volume='(0 - sqrt(36))', volume_range=-1)
+        assert exc.value.value_type == 'range'
+        assert exc.value.hint is None
+
+
+class TestUnaCostanteValidaEUnNumero:
+
+    def test_vale_quanto_il_numero(self, stream):
+        s = stream(volume='(sin(1))')
+        assert s.volume.value == pytest.approx(0.8414709848)
+        assert {g.volume for g in s.voices[0]} == {s.volume.value}
+
+    def test_l_unita_della_durata_si_applica_al_risultato(self, stream):
+        s = stream(grain={'duration': '(sqrt(900))',
+                          'duration_unit': 'milliseconds'})
+        assert s.grain_duration.value == pytest.approx(0.03)
+
+    def test_una_posizione_finita_rientra_a_capo(self, stream):
+        """sqrt(1.5625) e' 1.25, cioe' un quarto del file di 2 s."""
+        with patch('pge.parameters.parameter.log_clip_warning') as clip:
+            s = stream(pointer={'position': '(sqrt(1.5625))'})
+            posizioni = {round(g.pointer_pos, 9) for g in s.voices[0]}
+        assert posizioni == {0.5}
+        assert clip.call_count == 0
+
+    @pytest.mark.parametrize('scritto, avanti', [
+        ('(sin(1))', True), ('(sin(0))', True), ('(sin(0 - 1))', False)])
+    def test_sul_verso_decide_ancora_il_segno(self, stream, scritto, avanti):
+        """`read_direction` scritta come numero vuole -1 o +1; scritta come
+        espressione, costante compresa, decide il segno."""
+        s = stream(grain={'read_direction': scritto})
+        assert {g.pitch_ratio > 0 for g in s.voices[0]} == {avanti}
+
+
+class TestChiLeggeUnaMappaOIlTempoSiTagliaAncora:
+    """Il confine della #319: il criterio e' che cosa l'espressione legge,
+    non quanto vale."""
+
+    @pytest.mark.parametrize('scritto, volume', [
+        ('(1/0 + m1)', 12.0),
+        ('(100*m1)', 12.0),
+        ('(100 + 0*t)', 12.0),
+        ('(1/0 + t)', 12.0),
+        ('(sqrt(0 - 1) + t)', -120.0),
+    ])
+    def test_si_taglia_e_si_scrive(self, stream, scritto, volume):
+        with patch('pge.parameters.parameter.log_clip_warning') as clip:
+            s = stream(volume=scritto)
+            assert isinstance(s.volume.value, Expression)
+            assert {g.volume for g in s.voices[0]} == {volume}
+        assert clip.call_count >= 1
+        assert clip.call_args_list[0].kwargs['source'] == 'EXP'
