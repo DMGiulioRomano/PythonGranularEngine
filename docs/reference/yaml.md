@@ -1107,9 +1107,10 @@ posizioni: a 0.513 e a 0.799 della finestra di loop.
   `0.75`, e un envelope da 0 a 3 ripassa la finestra tre volte. È lo stesso
   wrap del [confinamento al loop](#confinamento-al-loop), quindi non è un
   errore al caricamento e non scrive niente sul clip log. Un valore **non
-  finito** dato da un'espressione (`sqrt` di un negativo, una divisione per
-  zero) va all'inizio della finestra, e quello sì è una riga di clip log.
-  Scritto nello YAML — `position: .nan`, o un punto `.inf` in un envelope —
+  finito** dato da un'espressione che legge una mappa o `t` (`sqrt` di un
+  negativo, una divisione per zero) va all'inizio della finestra, e quello sì
+  è una riga di clip log. Scritto nello YAML — `position: .nan`, un punto
+  `.inf` in un envelope, o un'espressione costante come `(1/0)` —
   è un errore al caricamento (`ParameterBoundError`), come su ogni altro
   parametro: rientra a capo ciò che è finito.
 - **La finestra vale da subito.** Con `speed_ratio` il puntatore entra nel
@@ -1515,7 +1516,8 @@ ogni stringa è letta come un'espressione, come dalla #308.
 
 **Quando si valuta.** A ogni grano, non al caricamento: è la differenza dalle
 [espressioni matematiche nei valori](#9-espressioni-matematiche-nei-valori),
-che sono costanti calcolate una volta sola. Il loader lascia com'è, senza
+che sono costanti calcolate una volta sola (e lo è anche un'espressione che
+non legge né una mappa né `t`: vedi sotto). Il loader lascia com'è, senza
 avvisi su stdout, una stringa fra parentesi che nomina una mappa dichiarata
 nello stream, o `t`; le equazioni `x:` e `y:` di una mappa `custom`; e, nei
 campi in cui un'espressione vale, anche una che nomina qualcosa che la
@@ -1529,16 +1531,26 @@ nomina. Una costante che la valutazione sa fare
 manca, una funzione col numero sbagliato di argomenti, un'espressione scritta
 senza le parentesi esterne.
 
-**I valori non si validano al caricamento.** Un envelope fuori dai bounds è un
-errore al parse; un'espressione no, perché i suoi valori nascono grano per
-grano. Un valore che esce viene **tagliato** ai limiti del parametro e scritto
-sul clip log, con `(EXP)` in fondo alla riga. Per riportarlo dentro in un
-altro modo lo si scrive: `clip`, `fold`, `wrap`. (`pointer.position` non si
-taglia: rientra a capo della finestra.)
+**Una costante si controlla al caricamento.** Un'espressione che non legge
+nessuna mappa e non nomina `t` vale sempre lo stesso numero, e ha i controlli
+di un numero scritto a mano: `volume: (sqrt(10000))` è un `ParameterBoundError`
+come `volume: 100`, e l'errore nomina l'espressione. Vale anche per un valore
+non finito — `(1/0)`, `(sqrt(0-1))` — in ognuno dei campi della tabella qui
+sopra. Una costante dentro i limiti è quel numero: `volume: (sin(1))` vale 0.84,
+e in partitura è una linea ferma. Conta che cosa l'espressione **legge**, non
+quanto varia: `(100 + 0*t)` nomina `t`, e segue la regola qui sotto.
+
+**I valori di un'espressione che legge una mappa o `t` non si validano al
+caricamento.** Un envelope fuori dai bounds è un errore al parse; lei no,
+perché i suoi valori nascono grano per grano. Un valore che esce viene
+**tagliato** ai limiti del parametro e scritto sul clip log, con `(EXP)` in
+fondo alla riga. Per riportarlo dentro in un altro modo lo si scrive: `clip`,
+`fold`, `wrap`. (`pointer.position` non si taglia: rientra a capo della
+finestra.)
 
 - **Un valore infinito va dal suo lato**: `+inf` al massimo, `−inf` al minimo.
-- **Un valore che non è un numero** (`nan`: `sqrt` di un negativo, `0/0`) non
-  ha un lato, e va al **limite inferiore** del parametro: sul volume è
+- **Un valore che non è un numero** (`nan`: `sqrt` di un negativo, `m1/0`
+  quando `m1` è 0) non ha un lato, e va al **limite inferiore** del parametro: sul volume è
   silenzio (−120 dB), sulla durata un campione. Unica eccezione
   **`grain.iot`**, dove va al **tetto**, 100 s: al limite inferiore un'attesa è
   un campione, cioè 48000 grani al secondo, e un'espressione sempre `nan`

@@ -673,14 +673,41 @@ streams:
 ```
 
 `ParameterBoundError` accetta anche un `hint` opzionale, per i casi in cui il
-vincolo violato **non è un intervallo sul singolo valore**. È il caso delle
+vincolo violato **non è un intervallo sul singolo valore**, o in cui il valore
+da solo non dice che cosa si è scritto. Il primo è il caso delle
 distribuzioni temporali del formato compatto, dove un calcolo non dà un numero
 finito: nessuno dei due valori è fuori posto da solo, quindi non c'è nessun
 `[min, max]` da stampare — e infatti la riga `Bounds` viene omessa quando
 entrambi i bound sono ignoti, invece di scrivere `[None, None]`.
 
-Il calcolo che non torna è di tre tipi, con lo stesso errore e tre hint
-diversi.
+L'`hint` serve anche a dire **da dove viene il valore**, quando l'intervallo
+c'è ma il numero stampato non è quello scritto (issue #319). Un'espressione che
+non legge nessuna mappa e non nomina `t` è una costante, e si controlla al
+caricamento come un numero: `value` è il risultato, l'hint nomina il campo e
+l'espressione. Su `pointer.position` precede il suggerimento che il campo ha
+già.
+
+```yaml
+streams:
+  - stream_id: s1
+    volume: (1/0)
+```
+```
+[ERRORE] Parametro 'volume' fuori bounds
+  value:        inf
+  Bounds:       [-120.0, 12.0]
+  Hint:         il valore base di volume e' l'espressione costante (1/0): non legge nessuna mappa ne' t, quindi si controlla al caricamento, come un numero
+  Stream:       s1
+  Config:       configs/PGE_test.yml
+```
+
+Una costante che la valutazione al caricamento sa calcolare (`(10*10)`) arriva
+al controllo già come numero, e il suo errore non ha l'hint. Un'espressione che
+legge una mappa o `t` non è mai un `ParameterBoundError` sul valore: si taglia
+grano per grano ([[yaml]], «Le espressioni»).
+
+Il calcolo che non torna, nelle distribuzioni, è di tre tipi, con lo stesso
+errore e tre hint diversi.
 
 **La potenza che trabocca** (issue #212): `ratio ** n_reps`, `rate ** -i`,
 `(i + 1) ** exponent`.

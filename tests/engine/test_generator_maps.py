@@ -255,6 +255,27 @@ class TestICampiAEspressione:
         prodotto, = generator.create_elements()
         assert prodotto.voices[0][0].volume == -2.0
 
+    @pytest.mark.parametrize('scritto, valore, avvisa', [
+        ('(10*10)', 100.0, False),
+        ('(sqrt(10000))', 100.0, False),
+        ('(1/0)', float('inf'), True),
+    ])
+    def test_una_costante_fuori_limite_e_un_errore_comunque_si_calcoli(
+            self, carica, capsys, scritto, valore, avvisa):
+        """Chi la calcola — la valutazione al caricamento o l'interprete —
+        non cambia l'esito (issue #319). Su `(1/0)` l'avviso della
+        valutazione resta, e dice la causa; l'errore dice il campo."""
+        from pge.shared.exceptions import ParameterBoundError
+        stream = _stream(volume=scritto, grain={'duration': 0.05})
+        del stream['maps']
+        generator = carica(stream)
+        assert ('impossibile valutare' in capsys.readouterr().out) is avvisa
+        with pytest.raises(ParameterBoundError) as exc:
+            generator.create_elements()
+        assert exc.value.param_name == 'volume'
+        assert exc.value.stream_id == 's1'
+        assert exc.value.value == valore
+
     def test_i_nomi_della_valutazione_sono_quelli_del_generator(self):
         """Il riparo sa quali nomi la valutazione al caricamento conosce:
         sono le chiavi del `safe_dict` di `_eval_math_expressions`, lette

@@ -387,13 +387,13 @@ class TestLeTreForme:
 class TestNonFinito:
 
     def test_va_all_inizio_della_finestra(self, stream):
-        s = stream({'position': '(sqrt(0 - 1))', 'loop_start': 0.4,
+        s = stream({'position': '(sqrt(0 - 1) + t)', 'loop_start': 0.4,
                     'loop_dur': 0.8})
         assert set(_posizioni(s)) == {0.4}
 
     def test_e_lo_scrive_sul_clip_log(self, stream):
         with patch('pge.parameters.parameter.log_clip_warning') as clip:
-            s = stream({'position': '(1/0)'})
+            s = stream({'position': '(1/0 + t)'})
             posizioni = _posizioni(s)
         assert set(posizioni) == {0.0}
         assert clip.call_count >= 1

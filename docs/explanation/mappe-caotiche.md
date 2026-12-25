@@ -155,8 +155,10 @@ compone: due mappe nello stesso parametro, `m1.y`, `t`, `fold`. E minimo e
 massimo non diventano chiavi che in tre casi su quattro andrebbero spiegate.
 
 **Si valuta a ogni grano, quindi non si valida al caricamento.** Un envelope
-fuori dai limiti è un errore al parse; di un'espressione al parse si sa solo
-che è scritta bene. I valori si tagliano grano per grano. Il prezzo è un clip
+fuori dai limiti è un errore al parse; di un'espressione che legge una mappa o
+`t` al parse si sa solo che è scritta bene. (Una che non legge né l'una né
+l'altro è una costante, e si controlla al caricamento come un numero.) I valori
+si tagliano grano per grano. Il prezzo è un clip
 log che potrebbe scrivere una riga per grano: ha un limite di frequenza (una
 riga ogni 5 s di stream, col conto dei tagli taciuti). Un `nan` va al limite
 inferiore del parametro — tranne su `grain.iot`, dove un campione di attesa
