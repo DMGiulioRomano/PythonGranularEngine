@@ -808,6 +808,23 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
 
 ### Corretto
 
+- **Un'espressione costante fuori dai limiti è un errore al caricamento**
+  (issue #319). `volume: (10*10)` si fermava con un `ParameterBoundError`;
+  `volume: (sqrt(10000))`, che vale lo stesso 100, rendeva tutti i grani a
+  12 dB, `volume: (1/0)` anche, e `volume: (sqrt(0-1))` uno stream muto. La
+  differenza era solo chi calcolava la costante: quella che la valutazione al
+  caricamento non sa fare finiva all'interprete delle espressioni per grano,
+  che i limiti li applica tagliando. Ora un'espressione che non legge nessuna
+  mappa e non nomina `t` diventa il numero che vale, in tutti e quindici i
+  campi in cui un'espressione vale, e ha i controlli di un numero scritto a
+  mano. L'errore ne nomina il testo, nell'`hint`.
+
+  - **Una costante dentro i limiti dà gli stessi grani di prima**;
+    `pointer.position` finita fuori da 0–1 rientra ancora a capo, non finita è
+    un errore come `position: .nan`.
+  - **Un'espressione che legge una mappa o `t` non cambia**: si taglia grano
+    per grano, anche se vale sempre lo stesso (`(100 + 0*t)`).
+
 - **Le espressioni al caricamento valutano le funzioni a più argomenti**
   (issue #309, la settima sotto la #307). `Generator._eval_math_expressions`
   prometteva nella docstring che `(max(3, 7))` valesse 7, ma il regex che
