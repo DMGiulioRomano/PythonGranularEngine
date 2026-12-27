@@ -171,7 +171,9 @@ Vincoli tra flag e comportamento nelle combinazioni non valide:
   rifarsi una volta in più se cambia uno simile. **Il limite**: se il file
   importato sparisce e accanto ce n'è uno dal nome simile, il pattern trova
   quello e make non rifà il render. Senza un simile, un file sparito rifà il
-  render.
+  render. E due nomi uguali salvo un `%` in quel punto (`g:h.yml` e
+  `g%h.yml`) nella stessa cartella fermano ogni `make` 4: uno dei due va
+  rinominato.
 - **`--log-dir` non è un flag csound**, benché sia stato a lungo scritto in
   mezzo a loro: vale con qualunque renderer, perché i due log che scrive la
   fase di caricamento (errori engine e clip) esistono prima che si scelga un

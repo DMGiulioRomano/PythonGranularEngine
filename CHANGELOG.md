@@ -817,6 +817,8 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
     volta in più. Se cambia il file importato si rifà sempre.
   - **Un limite accettato**: se il file importato sparisce e accanto ce n'è uno
     dal nome simile, make non rifà il render.
+  - Due nomi uguali salvo un `%` al posto di uno di quei caratteri (`g:h.yml`
+    e `g%h.yml`) nella stessa cartella fermano make 4: uno va rinominato.
   - Un nome che finisce con un backslash ora si può scrivere, prima era un
     errore.
   - **È un errore un render con `%` e uno di quei caratteri nel nome**
