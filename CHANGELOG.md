@@ -436,10 +436,7 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
   include. Un nome di file che make non sa leggere e' un errore del render e
   non una depfile rotta: inclusa da ogni `make`, una riga illeggibile
   fermerebbe ogni `make` successivo (`make clean` compreso) invece del render
-  che l'ha scritta. I caratteri glob (`*`, `?`, `[`) si scappano come gli
-  altri: nudi, make espande il nome nei file che gli somigliano, e un
-  `risacca [v2].yml` accanto a un `risacca 2.yml` dava la dipendenza
-  all'altro file. Uno stream importato suona come nel laboratorio solo con
+  che l'ha scritta. Uno stream importato suona come nel laboratorio solo con
   lo stesso seed e lo stesso id: `docs/reference/yaml.md`, «Stream come file».
 
 - **`docs/explanation/stream-decomposition.md`** — la decisione sulla
@@ -807,6 +804,28 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
   lì diventa stantio solo il rimando all'avviso del motore.
 
 ### Corretto
+
+- **La depfile funziona su macOS anche con `:` e i caratteri glob nei nomi**
+  (issue #323). Con uno stream importato di nome `g:h.yml` o
+  `risacca [v2].yml`, dopo il primo render il `make` successivo si fermava con
+  «No rule to make target», oppure rifaceva il render ogni volta: il make di
+  sistema di macOS, la 3.81, non toglie il backslash davanti a quei caratteri.
+  Ora `:`, `*`, `?`, `[`, `]` e il backslash si scrivono `?`, il pattern che
+  sta per un carattere qualsiasi. Vale anche per il nome del render.
+
+  - **Il pattern trova anche i nomi simili**, quindi un render può rifarsi una
+    volta in più. Se cambia il file importato si rifà sempre.
+  - **Un limite accettato**: se il file importato sparisce e accanto ce n'è uno
+    dal nome simile, make non rifà il render.
+  - Due nomi uguali salvo un `%` al posto di uno di quei caratteri (`g:h.yml`
+    e `g%h.yml`) nella stessa cartella fermano make 4: uno va rinominato.
+  - Un nome che finisce con un backslash ora si può scrivere, prima era un
+    errore.
+  - **È un errore un render con `%` e uno di quei caratteri nel nome**
+    (`p%[1].aif`): make ne farebbe una regola a pattern e le dipendenze si
+    perderebbero in silenzio. Riguarda il nome del render, non quelli dei file
+    importati.
+  - In CI, `tests/export/test_depfile_writer.py` gira anche su macOS.
 
 - **Un `n_reps` enorme nella forma compatta è un errore, non la memoria piena**
   (issue #324). Il terzo elemento di `[pattern, end_time, n_reps, ...]` non

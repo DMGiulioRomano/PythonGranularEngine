@@ -68,39 +68,40 @@ def test_un_file_importato_due_volte_compare_una_volta():
     # `%` e' letterale fra i prerequisiti: e' nel *target* che fa di una
     # regola una regola a pattern (vedi sotto).
     ('streams/e%f.yml', 'streams/e%f.yml'),
-    # I tre che make separa o interpreta come lo spazio, e che sono legali in
-    # un nome di file POSIX: nudi, la depfile non si legge affatto (`:` da'
-    # «multiple target patterns», `|` manda make a cercare `streams/g`).
-    ('streams/g:h.yml', r'streams/g\:h.yml'),
+    # Separano o interpretano come lo spazio, e sono legali in un nome di file
+    # POSIX: nudi, `|` manda make a cercare `streams/i`.
     ('streams/i|j.yml', r'streams/i\|j.yml'),
     ('streams/k\tl.yml', 'streams/k\\\tl.yml'),
     # Fra i prerequisiti `=` e' letterale: make legge l'intera riga come un
     # assegnamento solo quando sta in testa (vedi sotto).
     ('streams/m=n.yml', 'streams/m=n.yml'),
-    # Il backslash e' letterale dove make non lo legge, cioe' davanti a ogni
-    # carattere che non scappa...
-    ('streams/a\\b.yml', 'streams/a\\b.yml'),
-    # ...e davanti a uno che scappa vale la regola di make: un carattere
-    # dietro 2N+1 backslash e' N backslash e il carattere letterale. Senza
-    # raddoppiarli, il backslash del nome scappa quello della depfile, e il
-    # carattere torna nudo (`q\\#` apre un commento, `s\\:` separa).
-    ('streams/o\\ p.yml', 'streams/o\\\\\\ p.yml'),
-    ('streams/q\\#r.yml', 'streams/q\\\\\\#r.yml'),
-    ('streams/s\\:t.yml', 'streams/s\\\\\\:t.yml'),
-    ('streams/u\\\\:v.yml', 'streams/u\\\\\\\\\\:v.yml'),
-    # I caratteri glob: make espande i target e i prerequisiti come la
-    # shell, quindi nudi nominano i file che *somigliano* al nome. Col
-    # backslash nominano quel file, e il backslash del nome davanti a loro si
-    # raddoppia come davanti agli altri.
-    ('streams/w*x.yml', r'streams/w\*x.yml'),
-    ('streams/y?z.yml', r'streams/y\?z.yml'),
-    ('streams/risacca [v2].yml', r'streams/risacca\ \[v2].yml'),
-    ('streams/b\\[c].yml', 'streams/b\\\\\\[c].yml'),
-], ids=['spazio', 'cancelletto', 'dollaro', 'percento', 'due_punti', 'pipe',
-        'tab', 'uguale', 'backslash', 'backslash_spazio',
-        'backslash_cancelletto', 'backslash_due_punti',
-        'due_backslash_due_punti', 'asterisco', 'punto_interrogativo',
-        'parentesi_quadra', 'backslash_parentesi_quadra'])
+    # `:` nudo da' «multiple target patterns», e col backslash make 3.81 -- il
+    # make di sistema di macOS -- cerca un file che ha il backslash nel nome
+    # (issue #323). Il pattern `?` trova il file su ogni make.
+    ('streams/g:h.yml', 'streams/g?h.yml'),
+    # I caratteri glob: stessa storia, ma su macOS il backslash non li
+    # salvava nemmeno con make 4.4.1. Anche `]`, che senza la sua `[` sarebbe
+    # letterale, si scrive come gli altri.
+    ('streams/w*x.yml', 'streams/w?x.yml'),
+    ('streams/y?z.yml', 'streams/y?z.yml'),
+    ('streams/b[c].yml', 'streams/b?c?.yml'),
+    # Il backslash del nome: scritto `?` non puo' piu' scappare il carattere
+    # che lo segue, quindi non c'e' niente da raddoppiare.
+    ('streams/a\\b.yml', 'streams/a?b.yml'),
+    ('streams/s\\:t.yml', 'streams/s??t.yml'),
+    ('streams/u\\\\:v.yml', 'streams/u???v.yml'),
+    ('streams/d\\[e].yml', 'streams/d??e?.yml'),
+    # Le due famiglie nello stesso nome.
+    ('streams/risacca [v2].yml', r'streams/risacca\ ?v2?.yml'),
+    ('streams/o\\ p.yml', r'streams/o?\ p.yml'),
+    ('streams/q\\#r.yml', r'streams/q?\#r.yml'),
+    ('streams/c$[1].yml', 'streams/c$$?1?.yml'),
+], ids=['spazio', 'cancelletto', 'dollaro', 'percento', 'pipe', 'tab',
+        'uguale', 'due_punti', 'asterisco', 'punto_interrogativo',
+        'parentesi_quadre', 'backslash', 'backslash_due_punti',
+        'due_backslash_due_punti', 'backslash_parentesi_quadra',
+        'spazio_parentesi_quadre', 'backslash_spazio',
+        'backslash_cancelletto', 'dollaro_parentesi_quadre'])
 def test_escaping_dei_prerequisiti(path, atteso):
     testo = make_depfile('out.aif', ['m.yml', path])
 
@@ -118,26 +119,15 @@ def test_il_percento_si_scappa_solo_dove_e_un_target():
     assert righe == [r'out/p\%q.aif: m.yml e%f.yml', r'e\%f.yml:']
 
 
-def test_i_caratteri_glob_si_scappano_anche_in_posizione_di_target():
-    """Make espande i caratteri glob anche nei target: `out/m[1].aif:`
-    nudo, con un `out/m1.aif` sul disco, darebbe i prerequisiti a lui. Vale
-    per il target della depfile e per le regole vuote della `-MP`."""
-    testo = make_depfile('out/m[1].aif', ['m.yml', 'a*b.yml', 'c?d.yml'])
+def test_i_caratteri_scomodi_sono_pattern_anche_in_posizione_di_target():
+    """Un file importato sparito non si espande: il prerequisito e la regola
+    vuota della `-MP` si riconoscono solo se sono scritti uguali."""
+    testo = make_depfile('out/m[1].aif', ['m.yml', 'a*b.yml', 'c:d.yml',
+                                          'e\\f.yml'])
 
     righe = [r for r in testo.splitlines() if r and not r.startswith('#')]
-    assert righe == [r'out/m\[1].aif: m.yml a\*b.yml c\?d.yml',
-                     r'a\*b.yml:', r'c\?d.yml:']
-
-
-def test_un_backslash_davanti_al_percento_del_target_si_raddoppia():
-    """Il `%` di un target si scappa, quindi un backslash del nome davanti
-    a lui va raddoppiato come davanti agli altri: `\\\\\\%` e' un backslash e
-    un `%` letterale, mentre `\\\\%` farebbe di nuovo una regola a pattern."""
-    testo = make_depfile('out/p\\%q.aif', ['m.yml', 'e\\%f.yml'])
-
-    righe = [r for r in testo.splitlines() if r and not r.startswith('#')]
-    assert righe == ['out/p\\\\\\%q.aif: m.yml e\\%f.yml',
-                     'e\\\\\\%f.yml:']
+    assert righe == ['out/m?1?.aif: m.yml a?b.yml c?d.yml e?f.yml',
+                     'a?b.yml:', 'c?d.yml:', 'e?f.yml:']
 
 
 def test_un_path_con_un_a_capo_non_si_puo_scrivere():
@@ -160,21 +150,13 @@ def test_un_punto_e_virgola_non_si_puo_scrivere(prerequisiti):
         make_depfile('out.aif', prerequisiti)
 
 
-@pytest.mark.parametrize('prerequisiti', [
-    ['stra\\'],
-    ['m.yml', 'stra\\'],
-    ['m.yml', 'stra\\', 'c.yml'],
-], ids=['master', 'importato_in_fondo', 'importato_in_mezzo'])
-def test_un_backslash_in_fondo_al_nome_non_si_puo_scrivere(prerequisiti):
-    """In fondo a una riga il backslash e' la continuazione: make attacca
-    la riga dopo, e la depfile nomina un file che non c'e' (misurato: «No
-    rule to make target»). Raddoppiato non si salva, perche' make dimezza i
-    backslash solo davanti a un carattere che legge, e il fine riga non lo
-    e': `stra\\\\` resta due backslash. Il file puo' finire in fondo alla riga
-    in ogni posizione -- l'ultimo prerequisito -- quindi si rifiuta in ogni
-    posizione, come il `;`."""
-    with pytest.raises(ValueError, match='backslash in fondo'):
-        make_depfile('out.aif', prerequisiti)
+def test_un_backslash_in_fondo_al_nome_non_continua_la_riga():
+    """In fondo a una riga il backslash e' la continuazione, e finche' si
+    scriveva backslash quel nome si rifiutava. Scritto `?` non lo e' piu'."""
+    testo = make_depfile('out.aif', ['m.yml', 'stra\\'])
+
+    righe = [r for r in testo.splitlines() if r and not r.startswith('#')]
+    assert righe == ['out.aif: m.yml stra?', 'stra?:']
 
 
 @pytest.mark.parametrize('target, atteso', [
@@ -192,6 +174,19 @@ def test_un_target_che_make_non_registra_non_si_puo_scrivere(target, atteso):
     """
     with pytest.raises(ValueError, match=atteso):
         make_depfile(target, ['m.yml'])
+
+
+@pytest.mark.parametrize('nome', ['p%[1]', 'p%:q', 'p\\%q'])
+def test_un_target_col_percento_e_un_pattern_non_si_puo_scrivere(nome):
+    """Make espande il pattern nel nome vero, e li' ritrova un `%` che nessun
+    backslash puo' piu' coprire: la regola diventa una regola a pattern senza
+    ricetta, e le dipendenze si perdono in silenzio. Fra i file importati lo
+    stesso nome si scrive: a perdersi sarebbe la regola vuota di un file che
+    c'e', che non serve."""
+    with pytest.raises(ValueError, match='percento'):
+        make_depfile(f'out/{nome}.aif', ['m.yml'])
+
+    make_depfile('out.aif', ['m.yml', f'{nome}.yml'])
 
 
 @pytest.mark.parametrize('nome', ['a=b.yml', 'a|b.yml', 'a\tb.yml'],
@@ -218,7 +213,7 @@ def test_un_file_cosi_costa_la_sua_regola_vuota_non_la_depfile(nome):
 
 _MAKEFILE = """\
 out/%.aif: src/%.yml
-\t@mkdir -p out; touch $@
+\t@mkdir -p out; touch '$@'
 -include dep.d
 """
 
@@ -258,10 +253,19 @@ def _nel_futuro(path, rispetto_a):
     os.utime(path, (t, t))
 
 
+#: Nomi con i caratteri che si scrivono `?`, da soli e insieme a quelli che
+#: si scrivono col backslash: le due grafie nella stessa parola.
+_NOMI_PATTERN = [
+    'g:h.yml', 'a*b.yml', 'c?d.yml', 'b[1].yml', 'a\\b.yml', 's\\:t.yml',
+    'u\\\\:v.yml', 'd\\[e].yml', 'stra\\', 'o\\ p.yml', 'q\\#r.yml',
+    'y\\%z.yml', 'risacca [v2].yml', 'a#[1].yml', 'c$[1].yml', 'e%[1].yml',
+    ':[*?]\\.yml']
+
+
 @pytest.mark.parametrize('nome', [
     'risacca.yml', 'nuovo stream.yml', 'a#b.yml', 'c$d.yml', 'e%f.yml',
-    'g:h.yml', 'i|j.yml', 'k\tl.yml', 'm=n.yml', 'a\\b.yml', 'o\\ p.yml',
-    'q\\#r.yml', 's\\:t.yml', 'u\\\\:v.yml', 'w\\|x.yml'])
+    'i|j.yml', 'k\tl.yml', 'm=n.yml', 'w\\|x.yml', 'i|[1].yml',
+    'k\t[1].yml', 'm=[1].yml', *_NOMI_PATTERN])
 def test_make_rifa_il_target_quando_cambia_un_file_importato(progetto, nome):
     progetto.scrivi('m.yml')
     importato = progetto.scrivi(nome)
@@ -279,8 +283,8 @@ def test_make_rifa_il_target_quando_cambia_un_file_importato(progetto, nome):
 
 
 @pytest.mark.parametrize('nome', ['risacca.yml', 'nuovo stream.yml',
-                                  'e%f.yml', 'g:h.yml', 'o\\ p.yml',
-                                  'q\\#r.yml', 's\\:t.yml', 'y\\%z.yml'])
+                                  'a#b.yml', 'c$d.yml', 'e%f.yml',
+                                  *_NOMI_PATTERN])
 def test_un_file_importato_sparito_non_ferma_make(progetto, nome):
     progetto.scrivi('m.yml')
     importato = progetto.scrivi(nome)
@@ -295,58 +299,52 @@ def test_un_file_importato_sparito_non_ferma_make(progetto, nome):
         "fermato con «No rule to make target»)")
 
 
-#: Un nome con caratteri glob, e un file che il glob nudo troverebbe al suo
-#: posto. Il primo e' il caso che costa l'audio: `[v2]` e' una classe di
-#: caratteri, non trova il file che si chiama cosi', e make ripiega su
-#: `risacca 2.yml` -- la dipendenza vera sparisce, in silenzio. `*` e `?`
-#: trovano anche se stessi, quindi il loro guasto e' l'opposto: un render
-#: rifatto per un file che con lo stream non c'entra.
-_NOMI_GLOB = [
+#: Un nome che si scrive come pattern, e un file che il pattern trova insieme
+#: a lui. Nel primo il somigliante e' anche quello che il glob *nudo*
+#: troverebbe al posto del file vero: `[v2]` sarebbe una classe di caratteri.
+_NOMI_E_SOMIGLIANTI = [
     ('risacca [v2].yml', 'risacca 2.yml'),
+    ('b[1].yml', 'b(1).yml'),
     ('a*b.yml', 'axb.yml'),
     ('c?d.yml', 'cxd.yml'),
-    # Il backslash del nome: nudo, make lo legge come l'escape del `[`, e il
-    # glob trova `q[x].yml`.
-    ('q\\[x].yml', 'q[x].yml'),
+    ('g:h.yml', 'gxh.yml'),
+    ('q\\[x].yml', 'qq(x).yml'),
 ]
-_ID_GLOB = ['parentesi_quadra', 'asterisco', 'punto_interrogativo',
-            'backslash_parentesi_quadra']
+_ID_SOMIGLIANTI = ['classe_di_caratteri', 'parentesi_quadre', 'asterisco',
+                   'punto_interrogativo', 'due_punti',
+                   'backslash_parentesi_quadra']
 
 
-@pytest.mark.parametrize('nome, somigliante', _NOMI_GLOB, ids=_ID_GLOB)
-def test_un_nome_con_caratteri_glob_nomina_quel_file(progetto, nome,
-                                                     somigliante):
-    """Make espande i caratteri glob nei target e nei prerequisiti come la
-    shell: nudo, `risacca [v2].yml` nomina `risacca 2.yml`, e modificare il
-    file vero lascia l'audio di prima -- il guasto che la depfile esiste per
-    chiudere."""
+@pytest.mark.parametrize('nome, somigliante', _NOMI_E_SOMIGLIANTI,
+                         ids=_ID_SOMIGLIANTI)
+def test_accanto_a_un_nome_simile_il_file_vero_resta_una_dipendenza(
+        progetto, nome, somigliante):
+    """Il pattern puo' trovare un file in piu', mai uno in meno: se cambia il
+    file vero il render si rifa'. Che si rifaccia anche per il somigliante e'
+    ammesso (issue #323), quindi qui non si vieta."""
     progetto.scrivi('m.yml')
     importato = progetto.scrivi(nome)
-    altro = progetto.scrivi(somigliante)
+    progetto.scrivi(somigliante)
     write_depfile(str(progetto.root / 'dep.d'), 'out/m.aif',
                   ['src/m.yml', f'src/{nome}'])
     aif = progetto.build()
 
     assert progetto.make_q() == 0, "appena costruito, make lo rifarebbe"
 
-    _nel_futuro(altro, aif)
-
-    assert progetto.make_q() == 0, (
-        f"'{somigliante}' non e' una dipendenza del render: make l'ha "
-        f"trovato espandendo '{nome}' come un glob")
-
-    _nel_futuro(importato, altro)
+    _nel_futuro(importato, aif)
 
     assert progetto.make_q() == 1, (
-        f"make non vede il file importato '{nome}': l'ha espanso come un "
-        f"glob")
+        f"make non vede il file importato '{nome}' accanto a "
+        f"'{somigliante}'")
 
 
-@pytest.mark.parametrize('nome, somigliante', _NOMI_GLOB, ids=_ID_GLOB)
-def test_un_file_glob_sparito_rifa_il_render(progetto, nome, somigliante):
-    """Sparito il file vero, il glob nudo trova l'altro -- piu' vecchio del
-    render -- e make dice che e' tutto aggiornato, invece di rifare il render
-    e lasciare che sia il motore a dire che il file manca."""
+@pytest.mark.parametrize('nome, somigliante', _NOMI_E_SOMIGLIANTI,
+                         ids=_ID_SOMIGLIANTI)
+def test_un_file_sparito_accanto_a_un_nome_simile_non_ferma_make(
+        progetto, nome, somigliante):
+    """Il limite accettato dalla issue #323: sparito il file vero, il pattern
+    puo' trovare l'altro, e make non rifa' il render. Quel che resta
+    garantito e' che nessun `make` si fermi (2)."""
     progetto.scrivi('m.yml')
     importato = progetto.scrivi(nome)
     progetto.scrivi(somigliante)
@@ -356,29 +354,32 @@ def test_un_file_glob_sparito_rifa_il_render(progetto, nome, somigliante):
 
     importato.unlink()
 
-    assert progetto.make_q() == 1, (
-        "un file importato sparito deve rifare il render, non far trovare a "
-        "make un file che gli somiglia")
+    assert progetto.make_q() in (0, 1)
 
 
-def test_un_target_con_caratteri_glob_e_quel_target(progetto):
-    """Anche il target si espande: `out/m[1].aif:` nudo, con un
-    `out/m1.aif` sul disco, da' le dipendenze a lui, e il render vero non
-    vede il file importato."""
-    progetto.scrivi('m[1].yml')
+@pytest.mark.parametrize('brano, somigliante', [
+    ('m[1]', 'm1'), ('m[1]', 'm(1)'), ('m:n', 'mxn'), ('m*n', 'mxn'),
+    ('m\\n', 'mxn')])
+def test_un_target_scritto_come_pattern_ha_le_sue_dipendenze(
+        progetto, brano, somigliante):
+    """Anche il target si espande, e le dipendenze devono arrivare al render
+    vero, con o senza un render dal nome simile accanto."""
+    progetto.scrivi(f'{brano}.yml')
     importato = progetto.scrivi('a.yml')
-    write_depfile(str(progetto.root / 'dep.d'), 'out/m[1].aif',
-                  ['src/m[1].yml', 'src/a.yml'])
+    target = f'out/{brano}.aif'
+    write_depfile(str(progetto.root / 'dep.d'), target,
+                  [f'src/{brano}.yml', 'src/a.yml'])
 
     def make(*args):
-        return subprocess.run(['make', *args, 'out/m[1].aif'],
+        return subprocess.run(['make', *args, target],
                               cwd=progetto.root, capture_output=True,
                               text=True).returncode
 
     assert make() == 0
-    altro = progetto.root / 'out' / 'm1.aif'
+    aif = progetto.root / target
+    assert aif.exists()
+    altro = progetto.root / 'out' / f'{somigliante}.aif'
     altro.write_bytes(b'')
-    aif = progetto.root / 'out' / 'm[1].aif'
     _nel_futuro(altro, aif)
 
     assert make('-q') == 0, "appena costruito, make lo rifarebbe"
@@ -386,7 +387,7 @@ def test_un_target_con_caratteri_glob_e_quel_target(progetto):
     _nel_futuro(importato, altro)
 
     assert make('-q') == 1, (
-        "make ha dato le dipendenze di 'out/m[1].aif' a 'out/m1.aif'")
+        f"le dipendenze di '{target}' non sono arrivate a lui")
 
 
 # =============================================================================

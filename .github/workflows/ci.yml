@@ -28,6 +28,25 @@ jobs:
       # della matrix: la detection del Makefile sceglierebbe sempre python3.12.
       - run: python -m pytest
 
+  # Il make di sistema di macOS e' la 3.81, che legge le depfile in modo
+  # diverso da quella di Ubuntu: su Linux questi test passavano mentre su un
+  # Mac dieci fallivano (issue #323). Solo questo file: e' l'unico che dipende
+  # da come make legge una riga.
+  depfile-macos:
+    name: depfile tests (macOS make)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip
+      - run: pip install -r requirements.txt
+      # Il fixture salta i test se make manca: qui make manca = job rosso, e
+      # la versione resta nel log.
+      - run: make --version
+      - run: python -m pytest tests/export/test_depfile_writer.py
+
   e2e:
     name: e2e tests (csound + numpy + supercollider + reaper export)
     runs-on: ubuntu-latest
