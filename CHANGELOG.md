@@ -808,6 +808,25 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
 
 ### Corretto
 
+- **La cache per stream vede il formato audio** (issue #321). Il manifest ha
+  una riga per stream, non per file: con `--per-stream --cache`, un documento
+  reso in aif, modificato e reso in wav, e poi reso di nuovo in aif dava
+  `clean` e lasciava in uscita l'`.aif` del documento di prima. Il giro wav
+  aveva aggiornato il fingerprint, e il file esisteva. Ora il formato sta nel
+  fingerprint e il terzo giro rifà lo stem, con tutti i backend.
+
+  - **La chiave entra solo quando il formato non è l'aif**, come `seed`: gli
+    stem aif già resi restano validi, quelli wav e flac si rifanno una volta.
+  - **Cambiare formato rifà tutti gli stem**, anche tornando a uno già reso:
+    la riga del manifest vale per l'ultimo formato.
+  - **Resta scoperto il passaggio.** Un manifest già scritto non dice il suo
+    formato: se l'ultimo render prima dell'aggiornamento era wav o flac, il
+    primo in aif può ancora dare `clean` su un `.aif` vecchio. In quel caso va
+    cancellato `cache/<brano>.json`.
+  - `FINGERPRINT_AXES` ha la voce `audio_format`, e `StreamCacheManager`
+    l'argomento omonimo, che vale l'aif se non si passa: chi lo costruisce
+    senza ottiene il fingerprint di prima.
+
 - **Un'espressione costante fuori dai limiti è un errore al caricamento**
   (issue #319). `volume: (10*10)` si fermava con un `ParameterBoundError`;
   `volume: (sqrt(10000))`, che vale lo stesso 100, rendeva tutti i grani a

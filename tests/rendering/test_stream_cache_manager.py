@@ -21,12 +21,14 @@ Strategia:
 """
 
 import datetime
+import itertools
 import json
 import os
 import pytest
 from unittest.mock import patch
 
 from pge.rendering import stream_cache_manager as scm
+from pge.rendering.audio_format import AudioFormat, FORMATS
 from pge.rendering.stream_cache_manager import StreamCacheManager
 
 
@@ -1065,6 +1067,57 @@ class TestFingerprintSeed:
         assert altro.is_dirty(self.STREAM, str(aif))
 
 
+class TestFingerprintFormato:
+    """Il formato audio entra nel fingerprint (#321).
+
+    Il manifest ha una riga per stream, non per file: aif e wav la
+    condividono. Senza il formato nell'hash un render wav la aggiornava, e al
+    ritorno all'aif la riga coincideva e il file c'era -- quello di prima.
+
+    Come `seed`, la chiave entra solo quando serve: con l'aif, il formato di
+    default, il payload e' quello di prima e nessuno stem aif si invalida.
+    """
+
+    STREAM = {'stream_id': 's1', 'onset': 0.0, 'duration': 3.0}
+
+    def _fp(self, cache_path, **kwargs):
+        return StreamCacheManager(
+            cache_path=cache_path, renderer_type='numpy', **kwargs,
+        ).compute_fingerprint(self.STREAM)
+
+    def test_formati_diversi_danno_fingerprint_diversi(self, cache_path):
+        fps = {self._fp(cache_path, audio_format=FORMATS[f])
+               for f in ('aiff', 'wav', 'flac')}
+        assert len(fps) == 3
+
+    @pytest.mark.parametrize('kwargs', [
+        {}, {'audio_format': FORMATS['aif']}, {'audio_format': FORMATS['aiff']},
+    ], ids=['non-detto', 'aif', 'aiff'])
+    def test_con_l_aif_il_payload_e_quello_di_prima(self, cache_path, kwargs):
+        """Chiave per chiave quello di prima della #321: i manifest gia'
+        scritti con l'aif restano validi."""
+        import hashlib
+        prima = {
+            'semantics': scm.VARIATION_SEMANTICS_VERSION,
+            'stream': self.STREAM,
+            'renderer': 'numpy',
+        }
+        atteso = hashlib.sha256(
+            json.dumps(prima, sort_keys=True).encode('utf-8')).hexdigest()
+
+        assert self._fp(cache_path, **kwargs) == atteso
+
+    @pytest.mark.parametrize('altro', [
+        AudioFormat('wav', '.wav', 'WAV', 'PCM_16'),
+        AudioFormat('wav', '.wave', 'WAV', 'FLOAT'),
+    ], ids=['altra-codifica', 'altra-estensione'])
+    def test_conta_il_file_e_non_il_nome_del_formato(self, cache_path, altro):
+        """L'API accetta un `AudioFormat` costruito dal chiamante: due formati
+        che si chiamano `wav` e scrivono file diversi sono due formati."""
+        assert (self._fp(cache_path, audio_format=altro)
+                != self._fp(cache_path, audio_format=FORMATS['wav']))
+
+
 class TestFingerprintAxes:
     """`FINGERPRINT_AXES` dichiara le chiavi del payload del fingerprint (#297).
 
@@ -1086,15 +1139,17 @@ class TestFingerprintAxes:
 
     def _payloads(self, cache_path, tmp_path):
         """Il payload di ogni configurazione che cambia le chiavi: con e senza
-        seed, con `duration` dichiarata e con la durata del sample."""
+        seed, con l'aif e con un altro formato, con `duration` dichiarata e
+        con la durata del sample."""
         self._write_wav(tmp_path, 'tono.wav', 1.0)
         esplicita = {'stream_id': 's1', 'duration': 3.0, 'sample': 'tono.wav'}
         implicita = {'stream_id': 's1', 'sample': 'tono.wav'}
         payloads = []
-        for seed in (None, 1441):
+        for seed, formato in itertools.product((None, 1441), ('aiff', 'wav')):
             mgr = StreamCacheManager(cache_path=cache_path,
                                      samples_dir=str(tmp_path),
-                                     renderer_type='numpy', seed=seed)
+                                     renderer_type='numpy', seed=seed,
+                                     audio_format=FORMATS[formato])
             for stream in (esplicita, implicita):
                 payloads.append(mgr._payload(stream))
         return payloads
@@ -1106,6 +1161,9 @@ class TestFingerprintAxes:
 
     def test_il_seed_e_un_asse(self):
         assert 'seed' in scm.FINGERPRINT_AXES
+
+    def test_il_formato_e_un_asse(self):
+        assert 'audio_format' in scm.FINGERPRINT_AXES
 
     def test_nessuna_chiave_del_payload_fuori_dall_elenco(self, cache_path,
                                                           tmp_path):

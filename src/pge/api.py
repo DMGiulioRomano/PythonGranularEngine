@@ -298,7 +298,8 @@ def _with_trailing_sep(samples_dir):
 def _make_cache_manager(cache_manifest_path: Optional[str],
                         generator,
                         samples_dir: Optional[str] = None,
-                        renderer_type: Optional[str] = None):
+                        renderer_type: Optional[str] = None,
+                        audio_format=DEFAULT_FORMAT):
     """StreamCacheManager sul manifest esplicito; None = cache disattiva.
 
     `samples_dir` serve al fingerprint degli stream senza `duration` (#205),
@@ -307,7 +308,9 @@ def _make_cache_manager(cache_manifest_path: Optional[str],
     entra perche' lo stem dipende dal backend che lo rende (#228), e il seed
     perche' ne e' la realizzazione (#297): il testo dello stream non dice ne'
     l'uno ne' l'altro. Il seed e' quello che il documento dichiara
-    (`generator.declared_seed`), letto solo a cache attiva.
+    (`generator.declared_seed`), letto solo a cache attiva. `audio_format`
+    dice per quale file vale la riga del manifest, che e' una per stream
+    (#321).
     """
     if cache_manifest_path is None:
         return None
@@ -315,7 +318,8 @@ def _make_cache_manager(cache_manifest_path: Optional[str],
     return StreamCacheManager(cache_path=cache_manifest_path,
                               samples_dir=samples_dir,
                               renderer_type=renderer_type,
-                              seed=generator.declared_seed)
+                              seed=generator.declared_seed,
+                              audio_format=audio_format)
 
 
 def build_renderer(
@@ -363,7 +367,8 @@ def build_renderer(
             table_map=table_map,
             output_sr=output_sr,
             cache_manager=_make_cache_manager(cache_manifest_path, generator,
-                                              samples_dir, renderer_type),
+                                              samples_dir, renderer_type,
+                                              audio_format),
             stream_data_map=generator.stream_data_map,
             audio_format=audio_format,
             jobs=jobs,
@@ -395,7 +400,8 @@ def build_renderer(
             score_writer=generator.score_writer,
             csound_config=csound_config,
             cache_manager=_make_cache_manager(cache_manifest_path, generator,
-                                              samples_dir, renderer_type),
+                                              samples_dir, renderer_type,
+                                              audio_format),
             stream_data_map=generator.stream_data_map,
             sco_dir=opts.sco_dir,
         )
@@ -428,7 +434,8 @@ def build_renderer(
                 }.items() if v is not None
             },
             cache_manager=_make_cache_manager(cache_manifest_path, generator,
-                                              samples_dir, renderer_type),
+                                              samples_dir, renderer_type,
+                                              audio_format),
             stream_data_map=generator.stream_data_map,
             osc_dir=opts.osc_dir,
         )
