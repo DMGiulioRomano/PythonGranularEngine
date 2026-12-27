@@ -12,7 +12,7 @@ sources:
   - src/pge/rendering/supercollider_renderer.py
   - make/build.mk
   - src/pge/export/depfile_writer.py
-last_synced_commit: 49f3834
+last_synced_commit: 5730e98
 entry_for: [cli-flags, build-flags]
 ---
 
@@ -152,31 +152,26 @@ Vincoli tra flag e comportamento nelle combinazioni non valide:
   dopo.** La depfile è inclusa da ogni `make`, quindi una sua riga illeggibile
   non costa il render che l'ha scritta: ferma ogni `make` successivo, `make
   clean` compreso — cioè il comando con cui se ne uscirebbe — e resta solo
-  cancellarla a mano. `depfile_writer` scappa perciò tutto ciò che make sa
-  leggere col backslash (`#`, lo spazio, il tab, `:`, `|`, i caratteri glob
-  `*`, `?` e `[`, più `$` raddoppiato e `%` in posizione di target),
-  raddoppiando i backslash del nome che
-  precedono uno di quei caratteri — la regola di make: un carattere dietro
-  2N+1 backslash è N backslash e il carattere letterale, quindi `q\#r.yml`
-  scritto `q\\#r.yml` riaprirebbe il commento — e rifiuta il resto con un
-  `ValueError` che nomina il file: `;`, l'a capo e un backslash in fondo al
-  nome (in fondo a una riga è la continuazione), in ogni posizione; `=`, `|`
-  e il tab come *target*, dove make non registrerebbe la regola — in
-  silenzio per `=`, che legge l'intera riga come un assegnamento di
-  variabile. Un file **importato**
-  con uno di quei tre perde la propria regola vuota della `-MP` e tiene la
-  dipendenza, che fra i prerequisiti si scrive: l'aggiunta costa l'aggiunta,
-  non tutta la depfile.
-- **Un nome con caratteri glob nomina quel file, non quelli che gli
-  somigliano.** Make espande i target e i prerequisiti come la shell, e gcc
-  quei caratteri non li scappa: nudo, `risacca [v2].yml` è una classe di
-  caratteri che non trova il file che si chiama così, e con un
-  `risacca 2.yml` accanto la dipendenza diventa lui — modificare il file vero
-  lascia l'audio di prima, in silenzio. `*` e `?` trovano anche se stessi, e
-  nudi rifanno il render per un file che con lo stream non c'entra. Col
-  backslash il glob trova quel file e basta; se il file non c'è, make tiene
-  la parola com'è scritta sia in testa alla regola vuota della `-MP` sia fra
-  i prerequisiti, quindi un file sparito rifà ancora il render.
+  cancellarla a mano. `depfile_writer` scappa perciò col backslash `#`, lo
+  spazio, il tab e `|` (più `$` raddoppiato e `%` in posizione di target),
+  scrive come pattern i caratteri della voce qui sotto, e rifiuta il resto con
+  un `ValueError` che nomina il file: `;` e l'a capo, in ogni posizione; come
+  *target* `=`, `|`, il tab, e `%` insieme a uno dei caratteri scritti come
+  pattern, perché make non registrerebbe la regola — in silenzio per `=`, che
+  legge l'intera riga come un assegnamento di variabile, e per `%`, che ne fa
+  una regola a pattern. Un file **importato** con `=`, `|` o il tab perde la
+  propria regola vuota della `-MP` e tiene la dipendenza, che fra i
+  prerequisiti si scrive: l'aggiunta costa l'aggiunta, non tutta la depfile.
+- **Un nome con `:`, `*`, `?`, `[`, `]` o un backslash si scrive col pattern
+  `?`.** `streams/g:h.yml` diventa `streams/g?h.yml` (issue #323): il
+  backslash davanti a quei caratteri funziona su Linux, ma il make di sistema
+  di macOS (3.81) cerca un file che ha il backslash nel nome. Il pattern
+  trova il file vero e, se ci sono, quelli dal nome simile: `b?.yml` trova
+  anche `b1.yml`. Se cambia il file vero il render si rifà sempre; può
+  rifarsi una volta in più se cambia uno simile. **Il limite**: se il file
+  importato sparisce e accanto ce n'è uno dal nome simile, il pattern trova
+  quello e make non rifà il render. Senza un simile, un file sparito rifà il
+  render.
 - **`--log-dir` non è un flag csound**, benché sia stato a lungo scritto in
   mezzo a loro: vale con qualunque renderer, perché i due log che scrive la
   fase di caricamento (errori engine e clip) esistono prima che si scelga un
