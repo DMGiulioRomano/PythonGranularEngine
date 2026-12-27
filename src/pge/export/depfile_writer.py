@@ -15,9 +15,10 @@ scrive in un frammento di Makefile, e il Makefile lo include.
 L'escaping dei nomi non e' un dettaglio: la depfile e' inclusa da ogni
 `make`, quindi una riga che make non sa leggere non costa questo render --
 ferma tutti i `make` dopo, `make clean` compreso, cioe' il comando con cui
-se ne uscirebbe. Quel che si scappa si scappa (`_DA_SCAPPARE`), e quel che
-non si scappa in make e' un errore qui, che nomina il file
-(`_IRRAPPRESENTABILI`, `_VIETATI_IN_TARGET`).
+se ne uscirebbe. Quel che si scappa si scappa (`_DA_SCAPPARE`), quel che
+col backslash non funziona su ogni make si scrive come pattern
+(`_COME_PATTERN`), e quel che in make non si scrive e' un errore qui, che
+nomina il file (`_IRRAPPRESENTABILI`, `_VIETATI_IN_TARGET`).
 
 La seconda riga e' la `-MP`: un file importato che sparisce non ferma make
 con «No rule to make target» (la depfile e' quella del render precedente),
@@ -28,7 +29,6 @@ l'errore giusto e' quello di make.
 from __future__ import annotations
 
 import os
-import re
 import tempfile
 from typing import List, Sequence
 
@@ -38,37 +38,41 @@ _INTESTAZIONE = ("# Dipendenze del render, scritte da `--depfile` "
 
 
 #: I caratteri che vogliono un backslash in entrambe le posizioni. Lo spazio
-#: e il tab perche' make separa i file sugli spazi bianchi; `:` perche'
-#: separa i target dai prerequisiti e lasciato nudo da' «multiple target
-#: patterns»; `|` perche' e' il separatore dei prerequisiti order-only, e
-#: nudo manda make a cercare una regola per la meta' sinistra del nome. `#`
-#: apre un commento. Il tab, `:` e `|` non erano scappati, e tutti e tre sono
-#: legali in un nome di file POSIX. Il backslash basta solo fra i
-#: prerequisiti: in posizione di target due dei tre non si scrivono affatto
-#: (`_VIETATI_IN_TARGET`). (Il `:` di una lettera di unita' Windows non si
-#: scappa cosi', ma le ricette di `make/build.mk` girano su macOS e Linux.)
+#: e il tab perche' make separa i file sugli spazi bianchi; `|` perche' e' il
+#: separatore dei prerequisiti order-only, e nudo manda make a cercare una
+#: regola per la meta' sinistra del nome; `#` perche' apre un commento. Il
+#: backslash basta solo fra i prerequisiti: in posizione di target `|` e il
+#: tab non si scrivono affatto (`_VIETATI_IN_TARGET`).
+_DA_SCAPPARE = ('#', ' ', '\t', '|')
+
+#: I caratteri che si scrivono `?`, il pattern che sta per un carattere
+#: qualsiasi: `src/g:h.yml` diventa `src/g?h.yml` (issue #323).
 #:
-#: Il backslash del nome, che e' legale come gli altri, conta solo davanti a
-#: uno di questi: li' make lo legge come la propria escape, e un nome come
-#: `q\#r.yml` scritto `q\\#r.yml` riapre il commento che il backslash
-#: doveva chiudere (misurato: «missing separator»; con `:` «multiple target
-#: patterns»). Vale la regola di make e di gcc: un carattere dietro 2N+1
-#: backslash e' N backslash e il carattere letterale, quindi i backslash del
-#: nome che lo precedono si raddoppiano. Davanti a ogni altro carattere make
-#: lo lascia com'e', e si lascia com'e' anche qui.
+#: Nudi non si possono lasciare: `:` separa i target dai prerequisiti
+#: («multiple target patterns»), e i caratteri glob make li espande come la
+#: shell, nei target e nei prerequisiti -- `risacca [v2].yml` e' una classe di
+#: caratteri che non trova il file che si chiama cosi', e con un
+#: `risacca 2.yml` accanto la dipendenza diventa lui, in silenzio. Il
+#: backslash li salva su Linux, ma non su macOS: il make di sistema, la 3.81,
+#: non lo toglie e cerca un file che ha il backslash nel nome («No rule to
+#: make target»), e con la 4.4.1 passa `:` ma non i glob. Il pattern lo
+#: espandono tutti.
 #:
-#: E i tre caratteri glob, che gcc non scappa: make espande i target e i
-#: prerequisiti come la shell, quindi un nome nudo che li contiene nomina i
-#: file che gli *somigliano*. `risacca [v2].yml` e' una classe di caratteri
-#: che non trova il file che si chiama cosi': con un `risacca 2.yml` accanto
-#: la dipendenza diventa lui, e modificare il file vero lascia l'audio di
-#: prima -- in silenzio, cioe' il guasto che la depfile esiste per chiudere.
-#: `*` e `?` trovano anche se stessi, e nudi costano il contrario: un render
-#: rifatto per un file che con lo stream non c'entra. Col backslash il glob
-#: trova quel file e basta; se il file non c'e', make tiene la parola come
-#: e' scritta, in testa alla regola vuota della `-MP` come fra i
-#: prerequisiti, quindi le due grafie si riconoscono ancora (misurato).
-_DA_SCAPPARE = ('#', ' ', '\t', ':', '|', '*', '?', '[')
+#: Il backslash del nome si scrive allo stesso modo: davanti a un carattere
+#: scappato make lo leggerebbe come la propria escape (`q\\#r.yml` riapre il
+#: commento), e in fondo a una riga e' la continuazione. Cosi' non c'e' niente
+#: da raddoppiare.
+#:
+#: Il pattern trova il file vero e, se ci sono, quelli dal nome simile
+#: (`b?.yml` trova anche `b1.yml`). Costa due cose, accettate:
+#:
+#: - un render rifatto in piu', se cambia un file simile. Mai uno in meno: se
+#:   cambia il file vero, il render si rifa' sempre;
+#: - **se il file importato sparisce e accanto ce n'e' uno dal nome simile, il
+#:   pattern trova quello e make non rifa' il render.** Senza un simile la
+#:   parola resta com'e' scritta, uguale fra i prerequisiti e in testa alla
+#:   regola vuota della `-MP`, e il render si rifa'.
+_COME_PATTERN = (':', '*', '?', '[', ']', '\\')
 
 #: Caratteri che make non sa leggere in una lista di file in *nessuna*
 #: posizione: il backslash non li salva, quindi una depfile che li contenesse
@@ -115,44 +119,36 @@ def _scrivibile_come_target(path: str) -> bool:
 def _scappa(path: str, target: bool) -> str:
     """Un path come make lo legge in una lista di file.
 
-    `$` raddoppiato, e dietro un backslash `#`, lo spazio, il tab, `:`, `|`
-    e i caratteri glob `*`, `?`, `[`, con i backslash del nome che li
-    precedono raddoppiati (vedi `_DA_SCAPPARE`): e' la grafia di gcc, piu' i
-    glob che gcc lascia nudi, verificata contro GNU make
+    `$` raddoppiato, un backslash davanti a `#`, allo spazio, al tab e a `|`
+    (`_DA_SCAPPARE`), un `?` al posto di `:`, dei caratteri glob e del
+    backslash (`_COME_PATTERN`): verificato contro GNU make
     (`tests/export/test_depfile_writer.py`, che fa leggere ogni grafia a un
-    make vero). `%` solo in posizione di target, dove fa di una regola una
-    regola a pattern; fra i prerequisiti e' letterale, e `\\%` lo resterebbe
-    col backslash.
+    make vero, su Linux e su macOS). `%` si scappa solo in posizione di
+    target, dove fa di una regola una regola a pattern; fra i prerequisiti e'
+    letterale, e `\\%` lo resterebbe col backslash.
 
     Raises:
         ValueError: se il path porta un carattere che make non sa leggere --
             `_IRRAPPRESENTABILI` in ogni posizione, `_VIETATI_IN_TARGET` in
-            testa a una riga -- o finisce con un backslash.
+            testa a una riga.
     """
     for carattere, nome in _IRRAPPRESENTABILI.items():
         if carattere in path:
             raise ValueError(
                 f"path con {nome}, non rappresentabile in una depfile di "
                 f"make: {path!r}")
-    # Un backslash in fondo al nome non ha grafia in fondo a una riga: li'
-    # e' la continuazione, e make attacca la riga dopo (misurato: «No rule to
-    # make target»); raddoppiato resta due backslash, perche' make li dimezza
-    # solo davanti a un carattere che legge. Ogni file importato puo' essere
-    # l'ultimo prerequisito, quindi si rifiuta in ogni posizione.
-    if path.endswith('\\'):
-        raise ValueError(
-            f"path con un backslash in fondo, non rappresentabile in una "
-            f"depfile di make: {path!r}")
     if target:
         for carattere, nome in _VIETATI_IN_TARGET.items():
             if carattere in path:
                 raise ValueError(
                     f"path con {nome} in posizione di target, non "
                     f"rappresentabile in una depfile di make: {path!r}")
+    for carattere in _COME_PATTERN:
+        path = path.replace(carattere, '?')
     path = path.replace('$', '$$')
-    da_scappare = re.escape(''.join(_DA_SCAPPARE) + ('%' if target else ''))
-    return re.sub(rf'(\\*)([{da_scappare}])',
-                  lambda m: m.group(1) * 2 + '\\' + m.group(2), path)
+    for carattere in _DA_SCAPPARE + (('%',) if target else ()):
+        path = path.replace(carattere, '\\' + carattere)
+    return path
 
 
 def make_depfile(target: str, prerequisites: Sequence[str]) -> str:
@@ -164,7 +160,22 @@ def make_depfile(target: str, prerequisites: Sequence[str]) -> str:
         prerequisites: il master per primo, poi i file importati. Un file
             che compare due volte -- lo stesso stream importato con due id --
             si scrive una volta sola.
+
+    Raises:
+        ValueError: se un nome non si puo' scrivere (vedi `_scappa`), o se
+            `target` ha insieme un `%` e un carattere di `_COME_PATTERN`.
     """
+    # Make espande il pattern nel nome vero, e il `%` che ci ritrova non ha
+    # piu' il suo backslash: la riga diventa una regola a pattern senza
+    # ricetta, e la dipendenza si perde in silenzio (misurato, con ogni
+    # grafia del `%`). Solo qui: della regola vuota di un file importato make
+    # ha bisogno quando il file non c'e', e allora non c'e' niente da
+    # espandere.
+    if '%' in target and any(c in target for c in _COME_PATTERN):
+        raise ValueError(
+            f"path con un percento e uno dei caratteri "
+            f"{' '.join(_COME_PATTERN)} in posizione di target, non "
+            f"rappresentabile in una depfile di make: {target!r}")
     unici: List[str] = []
     for path in prerequisites:
         if path not in unici:
