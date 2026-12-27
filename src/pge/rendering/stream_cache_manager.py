@@ -22,9 +22,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from dataclasses import asdict
 from typing import Dict, List, Optional
 
 from pge.core.stream_config import stream_duration_is_implicit
+from pge.rendering.audio_format import AudioFormat, DEFAULT_FORMAT
 
 
 # Chiavi escluse dal fingerprint: cambiano QUALI stream vengono renderizzati
@@ -62,7 +64,7 @@ VARIATION_SEMANTICS_VERSION = 3
 # dipende. `stream` e' il testo dello stream; gli altri sono le dipendenze che
 # quel testo non dice -- la semantica, il backend, la durata del sample quando
 # `duration` manca (#205), il seed di testa quando il documento ne dichiara
-# uno (#297).
+# uno (#297), il formato audio quando non e' l'aif (#321).
 #
 # Esiste per chi legge il motore senza importarlo: il bridge di PGE-ui legge
 # il sorgente per AST (`engine_introspect.py`), e deve poter sapere se su
@@ -72,7 +74,7 @@ VARIATION_SEMANTICS_VERSION = 3
 # Che dica il vero lo pretendono i test, nelle due direzioni: nessuna chiave
 # del payload fuori dall'elenco, nessuna voce che nessun payload contenga.
 FINGERPRINT_AXES = ('semantics', 'stream', 'renderer', 'sample_dur_sec',
-                    'seed')
+                    'seed', 'audio_format')
 
 
 class StreamCacheManager:
@@ -94,14 +96,19 @@ class StreamCacheManager:
             il seed di sessione che il Generator pesca quando il documento
             tace: cambia a ogni run, e nell'hash invaliderebbe ogni stem a
             ogni render (vedi `Generator.declared_seed`).
+        audio_format: il formato in cui si scrivono gli stem (issue #321).
+            Entra nel fingerprint quando non e' l'aif: il manifest ha una
+            riga per stream, e senza non sa per quale file l'ha scritta.
     """
 
     def __init__(self, cache_path: str, samples_dir: Optional[str] = None,
-                 renderer_type: Optional[str] = None, seed=None):
+                 renderer_type: Optional[str] = None, seed=None,
+                 audio_format: AudioFormat = DEFAULT_FORMAT):
         self.cache_path = cache_path
         self.samples_dir = samples_dir
         self.renderer_type = renderer_type
         self.seed = seed
+        self.audio_format = audio_format
 
     def _sample_dur_sec(self, sample) -> Optional[float]:
         """Durata del sample, o None se non risolvibile.
@@ -198,6 +205,19 @@ class StreamCacheManager:
         # e' cio' che `yaml.safe_load` fa di `seed: 2026-10-10`.
         if self.seed is not None:
             payload['seed'] = f"{self.seed}"
+        # Il formato audio (issue #321). Aif e wav dello stesso stream sono
+        # due file con una riga sola nel manifest: un render wav la aggiornava,
+        # e al ritorno all'aif la riga coincideva e il file c'era -- quello di
+        # una versione precedente del documento. Con il formato nell'hash la
+        # riga vale per l'ultimo formato reso, e cambiarlo rifa' lo stem.
+        #
+        # Ancora la regola del seed: con il formato di default la chiave non
+        # c'e', e gli stem aif gia' resi restano validi. Entra il formato
+        # intero e non la sola etichetta, perche' l'API accetta un
+        # `AudioFormat` del chiamante: due codifiche diverse possono chiamarsi
+        # `wav` tutte e due.
+        if self.audio_format != DEFAULT_FORMAT:
+            payload['audio_format'] = asdict(self.audio_format)
         return payload
 
     # =========================================================================
