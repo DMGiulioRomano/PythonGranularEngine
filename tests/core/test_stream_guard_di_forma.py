@@ -93,6 +93,9 @@ def _corpi(y, interp):
     return {
         'bp_group_un_punto': [[[[0, y]], interp], [1.0, y]],
         'n_reps_zero': [[[0, y], [100, y]], 1.0, 0],
+        # Uno solo sopra il tetto, mai di piu' (issue #324): senza il guard un
+        # numero grande riempirebbe la memoria di chi lancia i test.
+        'n_reps_oltre_il_tetto': [[[0, y], [100, y]], 1.0, 100_001],
         'n_reps_booleano': [[[0, y], [100, y]], 1.0, True],
         'end_time_booleano': [[[0, y], [100, y]], True, 2],
         'x_oltre_cento': [[[0, y], [150, y]], 1.0, 2],

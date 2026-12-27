@@ -27,6 +27,14 @@ from pge.shared.exceptions import InvalidFieldValueError
 # condizione che #219 ha trovato rotta nel layout degli slot.
 DEFAULT_INTERP = 'linear'
 
+#: Le ripetizioni piu' numerose che un compatto puo' chiedere (issue #324). I
+#: breakpoint si costruiscono tutti al caricamento, e la memoria cresce con
+#: loro: fin qui sono decine di MB, a un miliardo il computer si blocca senza
+#: un messaggio. Oltre non c'e' un envelope che lo chieda: c'e' un numero
+#: scritto con troppi zeri. Conta le ripetizioni, non i punti prodotti: un
+#: pattern lunghissimo resta scoperto, ma l'errore probabile e' qui.
+COMPACT_REPS_MAX = 100_000
+
 
 class _CompactSlots(NamedTuple):
     """Gli slot di un formato compatto, nominati (issue #219).
@@ -126,6 +134,13 @@ _REPS_HINT = (
     "c'e' nessun breakpoint da generare."
 )
 
+_REPS_MAX_HINT = (
+    "il terzo elemento del formato compatto e' il numero di ripetizioni del "
+    f"pattern, e sono al piu' {COMPACT_REPS_MAX}: i breakpoint si costruiscono "
+    "tutti al caricamento, e oltre riempirebbero la memoria. Controlla che non "
+    "ci sia uno zero di troppo."
+)
+
 _DIST_NAME_HINT = (
     "il quinto elemento del formato compatto e' la distribuzione temporale "
     "dei cicli, e ne esiste un elenco chiuso: {disponibili}. Si scrive come "
@@ -190,7 +205,7 @@ class EnvelopeBuilder:
     
     - pattern_points: Lista di [[x%, y], ...] con x in [0, 100]
     - end_time: Tempo assoluto finale (secondi)
-    - n_reps: Numero di ripetizioni (int >= 1)
+    - n_reps: Numero di ripetizioni (int, da 1 a COMPACT_REPS_MAX)
     - interp_type: 'linear' | 'cubic' | 'step' (opzionale, default='linear')
     - time_dist_spec: Specifica distribuzione temporale (opzionale, default='linear')
       - None o 'linear': distribuzione uniforme
@@ -683,6 +698,14 @@ class EnvelopeBuilder:
                 field=cls._field(field, "compact.n_reps"),
                 value=n_reps,
                 hint=_REPS_HINT,
+            )
+        # Prima di `calculate_distribution`, che costruisce gia' due liste
+        # lunghe `n_reps`: dopo, la memoria sarebbe occupata (issue #324).
+        if n_reps > COMPACT_REPS_MAX:
+            raise InvalidFieldValueError(
+                field=cls._field(field, "compact.n_reps"),
+                value=n_reps,
+                hint=_REPS_MAX_HINT,
             )
         
         # Il segno non ha un guard a parte: l'offset non e' mai negativo, quindi
