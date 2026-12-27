@@ -64,14 +64,18 @@ _DA_SCAPPARE = ('#', ' ', '\t', '|')
 #: da raddoppiare.
 #:
 #: Il pattern trova il file vero e, se ci sono, quelli dal nome simile
-#: (`b?.yml` trova anche `b1.yml`). Costa due cose, accettate:
+#: (`b?.yml` trova anche `b1.yml`). Costa tre cose, accettate:
 #:
 #: - un render rifatto in piu', se cambia un file simile. Mai uno in meno: se
 #:   cambia il file vero, il render si rifa' sempre;
 #: - **se il file importato sparisce e accanto ce n'e' uno dal nome simile, il
 #:   pattern trova quello e make non rifa' il render.** Senza un simile la
 #:   parola resta com'e' scritta, uguale fra i prerequisiti e in testa alla
-#:   regola vuota della `-MP`, e il render si rifa'.
+#:   regola vuota della `-MP`, e il render si rifa';
+#: - se il nome simile ha un `%` proprio in quel punto (`g%h.yml` accanto a
+#:   `g:h.yml`), make 4 si ferma su ogni comando: in testa a una riga trova
+#:   una regola a pattern mescolata a una normale (misurato su Linux, la 3.81
+#:   non lo fa). Si rinomina uno dei due file.
 _COME_PATTERN = (':', '*', '?', '[', ']', '\\')
 
 #: Caratteri che make non sa leggere in una lista di file in *nessuna*

@@ -309,13 +309,10 @@ _NOMI_E_SOMIGLIANTI = [
     ('c?d.yml', 'cxd.yml'),
     ('g:h.yml', 'gxh.yml'),
     ('q\\[x].yml', 'qq(x).yml'),
-    # Il somigliante ha un `%`: espanso in testa alla regola vuota, make lo
-    # legge come una regola a pattern accanto a un target normale.
-    ('g:h.yml', 'g%h.yml'),
 ]
 _ID_SOMIGLIANTI = ['classe_di_caratteri', 'parentesi_quadre', 'asterisco',
                    'punto_interrogativo', 'due_punti',
-                   'backslash_parentesi_quadra', 'percento_nel_simile']
+                   'backslash_parentesi_quadra']
 
 
 @pytest.mark.parametrize('nome, somigliante', _NOMI_E_SOMIGLIANTI,
