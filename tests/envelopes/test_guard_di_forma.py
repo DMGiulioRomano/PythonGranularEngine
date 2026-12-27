@@ -19,13 +19,15 @@ meglio che il builder possa dire da solo — e resta comunque un
 
 Organizzazione:
 1. BP group: arita'
-2. Formato compatto: n_reps
+2. Formato compatto: n_reps (minimo e tetto)
 3. Formato compatto: end_time
 4. Formato compatto: il pattern
 5. Formato compatto: la distribuzione temporale
 6. Elemento non riconosciuto
 7. Il campo di ripiego
 """
+
+import tracemalloc
 
 import pytest
 
@@ -95,6 +97,49 @@ class TestRipetizioni:
     def test_un_ciclo_resta_valido(self):
         """Il guard e' `>= 1`, non `> 1`."""
         assert EnvelopeBuilder.parse([[[0, 1], [100, 2]], 2.0, 1], field=CAMPO)
+
+
+class TestTettoDelleRipetizioni:
+    """Il terzo elemento del compatto ha un massimo (issue #324): i breakpoint
+    si costruiscono tutti al caricamento, e uno zero di troppo riempiva la
+    memoria senza dire niente.
+
+    Qui non si va mai oltre `TETTO + 1`: se il guard sparisse, un numero piu'
+    grande farebbe al computer di chi lancia i test cio' che il guard evita.
+    """
+
+    TETTO = 100_000
+
+    def test_al_tetto_si_espande(self):
+        punti = EnvelopeBuilder.parse(
+            [[[0, 1], [100, 2]], 2.0, self.TETTO], field=CAMPO)
+
+        assert len(punti) == 2 * self.TETTO
+
+    @pytest.mark.parametrize("forma", ['diretta', 'in_lista'])
+    def test_subito_sopra_e_un_errore(self, forma):
+        compatto = [[[0, 1], [100, 2]], 2.0, self.TETTO + 1]
+        raw = compatto if forma == 'diretta' else [[0, 1], compatto]
+
+        err = _rifiuta(raw)
+
+        assert err.field == CAMPO
+        assert err.value == self.TETTO + 1
+        assert str(self.TETTO) in err.hint
+        assert 'ripetizioni' in err.hint
+
+    def test_cade_prima_di_costruire_i_punti(self):
+        """Un errore che arriva a espansione fatta non protegge da niente: la
+        memoria e' gia' occupata. A 100 001 cicli i soli inizi e durate della
+        distribuzione pesano qualche MB, i punti decine."""
+        tracemalloc.start()
+        try:
+            _rifiuta([[[0, 1], [100, 2]], 2.0, self.TETTO + 1])
+            _, picco = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+
+        assert picco < 1_000_000
 
 
 # =============================================================================
@@ -321,6 +366,7 @@ class TestCampoDiRipiego:
         ([[[0, 1]], 'step'], 'envelope.group.points'),
         ([[[0, 1], [1, 2]], 'banana'], 'envelope.group.interp'),
         ([[[0, 1], [100, 2]], 2.0, 0], 'envelope.compact.n_reps'),
+        ([[[0, 1], [100, 2]], 2.0, 100_001], 'envelope.compact.n_reps'),
         ([[[0, 1], [100, 2]], 0, 2], 'envelope.compact.end_time'),
         ([[], 2.0, 2], 'envelope.compact.pattern'),
         ([[[0, 1], [150, 2]], 2.0, 2], 'envelope.compact.pattern'),
