@@ -14,7 +14,7 @@ sources:
   - src/pge/engine/generator.py
   - src/pge/engine/stream_files.py
   - src/pge/rendering/csound_renderer.py
-last_synced_commit: cc31f3c
+last_synced_commit: 4178394
 entry_for: [error-handling]
 ---
 
@@ -796,6 +796,21 @@ cade *dentro* l'envelope lo dice l'hint. Fino a #211 li applicava solo
 `grain.read_direction`, e lo stesso corpo sotto un'altra chiave risaliva come
 `ValueError` o `TypeError` nudo — o, per `n_reps: true`, `x` fuori range e
 `y: true` nel pattern, si rendeva in silenzio.
+
+`n_reps` ha anche un massimo, 100 000 (`COMPACT_REPS_MAX`, issue #324): i
+breakpoint si costruiscono tutti al caricamento, e un numero scritto con troppi
+zeri riempiva la memoria senza un messaggio. L'errore cade prima di costruirli:
+
+```
+[ERRORE] Valore invalido per 'volume'
+  Trovato:      100001
+  Hint:         il terzo elemento del formato compatto e' il numero di ripetizioni del pattern, e sono al piu' 100000: i breakpoint si costruiscono tutti al caricamento, e oltre riempirebbero la memoria. Controlla che non ci sia uno zero di troppo.
+  Stream:       a
+  Config:       configs/PGE_test.yml
+```
+
+Il tetto conta le ripetizioni, non i punti prodotti (`n_reps` per i punti del
+pattern): un pattern lunghissimo non lo fa scattare.
 
 La forma che `Envelope` legge prima del builder ha gli stessi guard, con lo
 stesso campo (issue #288). Erano un `KeyError`, un `TypeError` e due

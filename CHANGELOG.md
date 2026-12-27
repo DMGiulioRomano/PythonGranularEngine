@@ -808,6 +808,19 @@ Versioning semantico: [SemVer](https://semver.org/lang/it/).
 
 ### Corretto
 
+- **Un `n_reps` enorme nella forma compatta è un errore, non la memoria piena**
+  (issue #324). Il terzo elemento di `[pattern, end_time, n_reps, ...]` non
+  aveva un massimo, e i breakpoint si costruiscono tutti al caricamento: un
+  numero scritto con troppi zeri poteva bloccare il computer senza nessun
+  messaggio. Ora le ripetizioni sono al più 100 000 (`COMPACT_REPS_MAX`), e
+  oltre c'è un `InvalidFieldValueError` che nomina la chiave e lo stream,
+  prima di costruire i punti. Vale per ogni chiave che accetta un envelope.
+
+  - **Un documento con più di 100 000 ripetizioni prima si caricava, ora no.**
+    Nei file di `configs/` il massimo è 15.
+  - Il tetto conta le ripetizioni, non i punti prodotti: un pattern lunghissimo
+    resta scoperto.
+
 - **La cache per stream vede il formato audio** (issue #321). Il manifest ha
   una riga per stream, non per file: con `--per-stream --cache`, un documento
   reso in aif, modificato e reso in wav, e poi reso di nuovo in aif dava
